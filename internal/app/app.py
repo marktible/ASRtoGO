@@ -28,7 +28,7 @@ ASSETS = Path(__file__).resolve().parent
 ROOT = ASSETS.parent.parent
 sys.path.insert(0, str(ROOT))
 from internal.scripts.hardware import detect
-from internal.scripts import maintenance
+from internal.scripts import maintenance, service
 
 BASE = ROOT / 'internal/data'
 if not (BASE / 'config.json').is_file():
@@ -73,7 +73,6 @@ CONTEXT_HEADROOM = 512
 SUBTITLE_BATCH_MAX_CUES = max(1, min(32, int(CFG.get('subtitle_batch_max_cues', 16))))
 SUBTITLE_BATCH_INPUT_TOKENS = max(256, min(2400, int(CFG.get('subtitle_batch_input_tokens', 1800))))
 MAX_TEXT = 10 * 1024 * 1024
-MAX_AUDIO = 100 * 1024 * 1024
 MAX_PREVIEW = 350_000  # Characters shown in web result; full output is always downloadable
 SESSIONS, FAILURES, JOBS_STATE = {}, {}, {}
 LOCK = threading.RLock()
@@ -576,6 +575,13 @@ def asr_request(audio_path, language):
         conn.close()
 
 
+AUDIO_MIMES = {
+    '.m4a': 'audio/mp4', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg',
+    '.flac': 'audio/flac', '.aac': 'audio/aac', '.webm': 'audio/webm',
+}
+
+
 def convert_audio(path):
     """Normalize audio/video through ffmpeg for reliable backend ingestion."""
     ffmpeg = CFG.get('ffmpeg_bin')
@@ -585,7 +591,8 @@ def convert_audio(path):
         return path
     converted = path.with_name(path.stem + '-16k.wav')
     cmd = [ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-i', str(path),
-           '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', str(converted)]
+           '-map', '0:a:0', '-vn', '-sn', '-dn',
+           '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', str(converted)]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=1500)
     except subprocess.TimeoutExpired as exc:
@@ -596,10 +603,12 @@ def convert_audio(path):
 
 
 def create_audio_preview(audio_path):
-    """Prepare a browser-friendly MP3 when ffmpeg is available.
+    """Prepare a browser-friendly, seek-accurate M4A preview when ffmpeg is available.
 
-    The user-uploaded original remains available as a fallback. A failed MP3
-    transcode never fails ASR or translation.
+    Uses AAC in an MP4/M4A container with +faststart (exact seek index at the
+    front) and zero-based sample timestamps matching the ASR WAV timeline,
+    avoiding VBR MP3 seek drift on long recordings. The user-uploaded original
+    remains available as a fallback, and a failed transcode never fails ASR.
     """
     ffmpeg = CFG.get('ffmpeg_bin')
     if not ffmpeg:
@@ -607,17 +616,22 @@ def create_audio_preview(audio_path):
     jid = audio_path.name.split('.', 1)[0]
     if not re.fullmatch(r'[a-f0-9]{32}', jid):
         return
-    preview = JOBS / (jid + '.audio.mp3')
+    preview = JOBS / (jid + '.audio.m4a')
+    tmp = JOBS / (jid + '.tmp.m4a')
     try:
         result = subprocess.run(
             [ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-i', str(audio_path),
-             '-vn', '-ar', '24000', '-ac', '1', '-codec:a', 'libmp3lame',
-             '-q:a', '6', str(preview)],
+             '-map', '0:a:0', '-vn', '-sn', '-dn',
+             '-ar', '24000', '-ac', '1', '-af', 'asetpts=N/SR/TB',
+             '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart', str(tmp)],
             timeout=1800, capture_output=True, text=True)
-        if result.returncode != 0 or not preview.is_file() or preview.stat().st_size == 0:
-            preview.unlink(missing_ok=True)
+        if result.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
+            tmp.unlink(missing_ok=True)
+            return
+        tmp.replace(preview)
+        (JOBS / (jid + '.audio.mp3')).unlink(missing_ok=True)
     except Exception as exc:
-        preview.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         print('Audio player conversion skipped:', exc, flush=True)
 
 
@@ -626,9 +640,10 @@ def job_audio_file(jid):
     params = JOB_PARAMS.get(jid)
     if not params or params.get('mode') not in ('asr', 'asr_translate'):
         return None
-    preview = JOBS / (jid + '.audio.mp3')
-    if preview.is_file():
-        return preview
+    for suffix in ('.audio.m4a', '.audio.mp3'):
+        preview = JOBS / (jid + suffix)
+        if preview.is_file():
+            return preview
     source = str(params.get('source_file', ''))
     if not re.fullmatch(r'[a-f0-9]{32}\.[a-zA-Z0-9.]+', source):
         return None
@@ -910,7 +925,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_audio(self, file):
         """Stream authenticated media and support HTTP byte ranges for seeking."""
         size = file.stat().st_size
-        mime = mimetypes.guess_type(file.name)[0] or 'application/octet-stream'
+        mime = AUDIO_MIMES.get(file.suffix.lower()) or mimetypes.guess_type(file.name)[0] or 'application/octet-stream'
         hdr = self.headers.get('Range', '').strip()
         begin, end = 0, size - 1
         if hdr:
@@ -1128,8 +1143,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not name.lower().endswith(('.wav', '.mp3', '.flac', '.ogg', '.opus', '.m4a', '.aac', '.webm', '.mp4', '.mkv', '.mov')):
                     raise ValueError('Unsupported audio/video file extension')
                 size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= MAX_AUDIO:
-                    raise ValueError('Audio must be between 1 byte and 100 MB')
+                if size <= 0:
+                    raise ValueError('Audio file is empty')
                 jid = uuid.uuid4().hex
                 source_name = jid + Path(name).suffix.lower()
                 pathfile = JOBS / source_name
@@ -1158,6 +1173,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'id': jid, 'saved': True})
             body = self.body_json()
             if path == '/api/desktop':
+                if body.get('action') == 'stop':
+                    service.prepare_headless(os.getpid())
                 maintenance.set_desktop(body.get('action'))
                 return self.send_json({'desktop': maintenance.desktop_state()})
             if path == '/api/update-backends':
@@ -1234,7 +1251,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('Cancel or finish the job before deleting it')
                     params = JOB_PARAMS.pop(jid)
                     JOBS_STATE.pop(jid)
-                    for suffix in ('.json', '.result', '.transcript', '.partial', '.audio.mp3'):
+                    for suffix in ('.json', '.result', '.transcript', '.partial', '.audio.m4a', '.audio.mp3', '.tmp.m4a'):
                         (JOBS / (jid + suffix)).unlink(missing_ok=True)
                     (JOBS / params['source_file']).unlink(missing_ok=True)
                 return self.send_json({'ok': True})

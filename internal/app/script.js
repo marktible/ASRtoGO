@@ -195,7 +195,7 @@ async function upload(mode) {
     const combo = mode === 'asr_translate';
     const file = combo ? comboFile : asrFile;
     if (!file) throw new Error('Select an audio or video file first.');
-    if (file.size === 0 || file.size > 100*1048576) throw new Error('Upload must be under 100 MB.');
+    if (file.size === 0) throw new Error('Select a non-empty audio or video file.');
     const format = $(combo ? 'combo-format' : 'asr-format').value;
     const source = combo ? $('combo-source').value : 'ja';
     const target = combo ? $('combo-target').value : 'en';
@@ -415,13 +415,14 @@ function bindClipboard() {
 }
 function swap(a,b) {const t = $(a).value; $(a).value = $(b).value; $(b).value = t;}
 function closeShutdown() {visible('shutdown-modal',false); $('confirm-password').value=''; $('confirm-text').value='';}
+let desktopChanging = false;
 async function refreshMaintenance() {
   const info = await api('/api/maintenance');
   const desktop = $('toggle-desktop');
   const running = info.desktop === 'active';
   desktop.dataset.action = running ? 'stop' : 'start';
   desktop.textContent = running ? 'Stop desktop' : 'Restore desktop';
-  desktop.disabled = !['active','inactive','failed'].includes(info.desktop);
+  desktop.disabled = desktopChanging || !['active','inactive','failed'].includes(info.desktop);
   $('desktop-state').textContent = running ? 'Graphical desktop running' : 'Graphical desktop';
   $('desktop-note').textContent = info.desktop === 'unavailable' ? 'A systemd display manager is required.' :
     info.desktop === 'inactive' ? 'Desktop stopped.' : '';
@@ -441,11 +442,14 @@ function bindMenu() {
   $('toggle-desktop').onclick = async () => {
     const button = $('toggle-desktop');
     const action = button.dataset.action;
-    if (action === 'stop' && !confirm('Stop the graphical desktop and close graphical apps for all users? Save your work first. To keep the studio online, launch it from SSH or a Linux text console.')) return;
+    if (desktopChanging) return;
+    if (action === 'stop' && !confirm('Stop the graphical desktop and close graphical apps for all users? Save your work first. The studio will keep your user services running after logout so you can restore the desktop from another device.')) return;
+    desktopChanging = true;
     button.disabled = true;
     settingsError('');
     try { await api('/api/desktop','POST',{action}); }
     catch (e) { settingsError(e.message); }
+    finally { desktopChanging = false; }
     await refreshMaintenance().catch(e => settingsError(e.message));
   };
   $('update-backends').onclick = async () => {

@@ -56,11 +56,15 @@ exporting `CMAKE_PREFIX_PATH` or `VULKAN_SDK` to its installation prefix.
 
 ## Running jobs with the graphical desktop stopped
 
-On a PC with a systemd display manager, save any open desktop work. If you
-started the studio in a graphical terminal, finish active jobs and run
-`bash stop.sh`. Switch to a text console with Ctrl+Alt+F3 or connect over
-SSH, sign in, and run `bash start.sh` from the project directory. Keep that
-login active during processing.
+On a PC with a systemd user manager, `bash start.sh` launches the web server
+and its model processes in a separate scope. Before stopping the graphical
+desktop, the studio verifies that scope and enables lingering for the studio
+user. This keeps the user's service manager alive after the last login ends.
+The studio still starts on demand. To undo the account setting when you no
+longer need headless operation, run `loginctl disable-linger` as the studio user.
+An existing server started by an older launcher needs one stop and start with
+the updated scripts after active jobs finish. A studio launched directly from
+a separate SSH or text-console login can also stay online while that login is active.
 
 From another device, open **Settings → Stop desktop**. Restore the graphical
 login from the same menu or run `sudo systemctl start display-manager.service`

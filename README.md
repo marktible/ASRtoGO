@@ -66,8 +66,10 @@ while it builds. Both new binaries must pass their launch checks before jobs
 use them. The terminal settings menu also supports offline updates.
 
 **Settings → Stop desktop** closes the graphical session to free memory on a
-systemd PC. Save your work first. For headless use, launch the studio from SSH
-or a Linux text console before stopping the desktop. **Restore desktop** brings
+systemd PC. Save your work first and open the studio on another device.
+`bash start.sh` launches the studio in its own scope when systemd user services
+are available. **Stop desktop** enables user lingering so the studio stays
+online after logout. **Restore desktop** brings
 back the graphical login. Both actions are also available in `bash settings.sh`.
 If the web controls report that sudo needs a password, run `bash settings.sh`
 as your regular studio user and choose **4. Authorize web desktop controls**.

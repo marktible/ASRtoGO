@@ -567,6 +567,43 @@ class PortableTests(unittest.TestCase):
         finally:
             self.run_script('stop.sh')
 
+    def test_audio_preview_uses_faststart_m4a_and_resolves_priority(self):
+        app = self.configured_app()
+        jid = 'c' * 32
+        source = app.JOBS / (jid + '.wav')
+        source.write_bytes(b'RIFFtest')
+        legacy = app.JOBS / (jid + '.audio.mp3')
+        legacy.write_bytes(b'old vbr mp3')
+        app.JOB_PARAMS[jid] = {'mode': 'asr_translate', 'source_file': source.name}
+        app.CFG['ffmpeg_bin'] = '/usr/bin/ffmpeg'
+
+        captured = {}
+        def fake_run(cmd, **kwargs):
+            captured['cmd'] = cmd
+            Path(cmd[-1]).write_bytes(b'ftypmp42moovmdat')
+            return Mock(returncode=0)
+
+        with patch.object(app.subprocess, 'run', side_effect=fake_run):
+            app.create_audio_preview(source)
+
+        cmd = captured['cmd']
+        self.assertIn('aac', cmd)
+        self.assertIn('+faststart', cmd)
+        self.assertIn('asetpts=N/SR/TB', cmd)
+        self.assertNotIn('libmp3lame', cmd)
+        preview = app.JOBS / (jid + '.audio.m4a')
+        self.assertTrue(preview.is_file())
+        self.assertFalse(legacy.exists())
+        self.assertEqual(app.job_audio_file(jid), preview)
+
+        # Fallback to legacy MP3, then original source file when M4A preview is absent.
+        preview.unlink()
+        legacy.write_bytes(b'legacy')
+        self.assertEqual(app.job_audio_file(jid), legacy)
+        legacy.unlink()
+        self.assertEqual(app.job_audio_file(jid), source)
+        self.assertEqual(app.AUDIO_MIMES['.m4a'], 'audio/mp4')
+
 
 if __name__ == '__main__':
     unittest.main()

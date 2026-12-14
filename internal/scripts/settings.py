@@ -60,7 +60,7 @@ def change_password():
     if service.owned_pid(DATA / 'web.pid'):
         print('Restarting the web app to apply the new password...')
         service.stop()
-        service.start()
+        subprocess.run(['bash', str(ROOT / 'start.sh')], check=True)
     else:
         print('Start the web app with: bash start.sh')
 
@@ -110,9 +110,12 @@ def toggle_desktop():
     action = 'stop' if state == 'active' else 'start'
     if action == 'stop':
         print('Stopping the desktop closes graphical apps for all users. Save your work first.')
-        print('For headless jobs, run start.sh from SSH or a Linux text console (Ctrl+Alt+F3).')
+        print('The studio will keep its user service manager running after logout when needed.')
         if input('Type STOP to close the desktop: ').strip() != 'STOP':
             return
+        pid = service.owned_pid(DATA / 'web.pid')
+        if pid:
+            service.prepare_headless(pid)
     maintenance.set_desktop(action, interactive=True)
     print('Desktop stopped.' if action == 'stop' else 'Graphical login started.')
 

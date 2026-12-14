@@ -5,14 +5,42 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / 'internal/data'
+
+
+def prepare_headless(pid):
+    """Check the live web server's scope before logging the graphical user out."""
+    groups = [line.split(':', 2)[-1] for line in Path(f'/proc/{pid}/cgroup').read_text().splitlines()]
+    if any(re.search(r'/app\.slice/asrtogo-[0-9a-f]{32}\.scope$', group) for group in groups):
+        uid = str(os.getuid())
+        linger = subprocess.check_output(['loginctl', 'show-user', uid, '-p', 'Linger', '--value'], text=True)
+        if linger.strip() != 'yes':
+            result = subprocess.run(['loginctl', '--no-ask-password', 'enable-linger', uid],
+                                    capture_output=True, text=True)
+            if result.returncode:
+                raise ValueError(f'Keep the studio running after logout by running '
+                                 f'sudo loginctl enable-linger {uid} on the PC, then retry.')
+        return
+    # A separately logged-in text console or SSH session can also host the studio.
+    for group in groups:
+        session = re.search(r'/session-([^/]+)\.scope(?:/|$)', group)
+        if session:
+            info = subprocess.run(['loginctl', 'show-session', session[1], '-p', 'Type', '-p', 'Remote'],
+                                  capture_output=True, text=True)
+            if info.returncode == 0 and {'Remote=yes', 'Type=tty'}.intersection(info.stdout.splitlines()):
+                return
+    raise ValueError('The studio is attached to a session that may close with the desktop. '
+                     'Finish active jobs, run bash stop.sh and bash start.sh, then retry.')
 
 
 def owned_pid(pidfile):
@@ -95,10 +123,18 @@ def start():
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2 or sys.argv[1] not in ('start', 'stop'):
+    if len(sys.argv) != 2 or sys.argv[1] not in ('start', 'start-in-scope', 'stop'):
         raise SystemExit('Usage: python3 internal/scripts/service.py start|stop')
+    if (sys.argv[1] == 'start' and not owned_pid(DATA / 'web.pid')
+            and Path('/run/systemd/system').is_dir() and shutil.which('systemd-run') and shutil.which('systemctl')
+            and subprocess.run(['systemctl', '--user', 'show', '--property=Version'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0):
+        # The scope inherits the launcher's environment but has no dependency on the graphical terminal.
+        os.execvp('systemd-run', ['systemd-run', '--user', '--scope', '--quiet', '--slice=app.slice',
+                                  '--unit=asrtogo-' + uuid.uuid4().hex, '--',
+                                  sys.executable, __file__, 'start-in-scope'])
     lock_dir = DATA if DATA.is_dir() else ROOT
     with (lock_dir / '.service.lock').open('w') as lock:
         os.fchmod(lock.fileno(), 0o600)
         fcntl.flock(lock, fcntl.LOCK_EX)
-        start() if sys.argv[1] == 'start' else stop()
+        stop() if sys.argv[1] == 'stop' else start()

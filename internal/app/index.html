@@ -72,13 +72,13 @@
       </section>
       <section class="pane" id="pane-asr" role="tabpanel" hidden>
         <div class="langbar"><div class="lang-select"><label for="asr-language">LANGUAGE</label><select id="asr-language"><option value="ja">Japanese</option><option value="en">English</option><option value="auto">Auto-detect</option></select></div><div class="lang-select"><label for="asr-format">OUTPUT</label><select id="asr-format"><option value="srt">SRT subtitles</option><option value="vtt">VTT subtitles</option><option value="txt">Plain text</option></select></div></div>
-        <label class="drop-zone" id="audio-drop" for="asr-file"><strong>Drop audio or video here</strong><span>or tap to choose a file · up to 100 MB</span></label><input id="asr-file" type="file" accept="audio/*,video/mp4,video/webm,.mkv,.mov" class="file-input"><div class="selected-file" id="asr-selected" hidden></div>
+        <label class="drop-zone" id="audio-drop" for="asr-file"><strong>Drop audio or video here</strong><span>or tap to choose a file</span></label><input id="asr-file" type="file" accept="audio/*,video/mp4,video/webm,.mkv,.mov" class="file-input"><div class="selected-file" id="asr-selected" hidden></div>
         <div class="editor-actions"><button type="button" id="asr-btn" class="primary-btn translate-btn">Transcribe</button></div>
       </section>
       <section class="pane" id="pane-asr_translate" role="tabpanel" hidden>
         <div class="langbar"><div class="lang-select"><label for="combo-source">SPOKEN LANGUAGE</label><select id="combo-source"><option value="ja">Japanese</option><option value="en">English</option></select></div><button type="button" id="combo-swap" class="swap-button" aria-label="Swap languages">⇄</button><div class="lang-select"><label for="combo-target">TRANSLATE TO</label><select id="combo-target"><option value="en">English</option><option value="ja">Japanese</option></select></div></div>
         <div class="format-row"><label for="combo-format">SAVE AS</label><select id="combo-format"><option value="srt">SRT subtitles</option><option value="vtt">VTT subtitles</option><option value="txt">Plain text</option></select></div>
-        <label class="drop-zone" id="combo-drop" for="combo-file"><strong>Drop audio or video here</strong><span>or tap to choose a file · up to 100 MB</span></label><input id="combo-file" type="file" accept="audio/*,video/mp4,video/webm,.mkv,.mov" class="file-input"><div class="selected-file" id="combo-selected" hidden></div>
+        <label class="drop-zone" id="combo-drop" for="combo-file"><strong>Drop audio or video here</strong><span>or tap to choose a file</span></label><input id="combo-file" type="file" accept="audio/*,video/mp4,video/webm,.mkv,.mov" class="file-input"><div class="selected-file" id="combo-selected" hidden></div>
         <div class="editor-actions"><button type="button" id="combo-btn" class="primary-btn translate-btn">Transcribe &amp; translate</button></div>
       </section>
     </section>
