@@ -6,7 +6,7 @@ dependency_command() {
   local ID=${1:-unknown} ID_LIKE=${2:-}
   if (($# == 0)) && [[ -r /etc/os-release ]]; then source /etc/os-release; fi
   case " $ID $ID_LIKE " in
-    *' void '*) INSTALL=(xbps-install -Sy base-devel git cmake ninja pkg-config python3 ffmpeg Vulkan-Headers vulkan-loader-devel vulkan-tools shaderc SPIRV-Headers) ;;
+    *' void '*) INSTALL=(xbps-install -Sy base-devel git cmake ninja pkg-config python3 ffmpeg Vulkan-Headers vulkan-loader-devel Vulkan-Tools shaderc SPIRV-Headers) ;;
     *' debian '*|*' ubuntu '*) INSTALL=(apt-get install -y build-essential git cmake ninja-build pkg-config python3 ffmpeg libvulkan-dev vulkan-tools glslc spirv-headers) ;;
     *' fedora '*|*' rhel '*|*' centos '*) INSTALL=(dnf install -y gcc gcc-c++ make git cmake ninja-build pkgconf-pkg-config python3 ffmpeg-free vulkan-loader-devel vulkan-headers vulkan-tools glslc spirv-headers-devel) ;;
     *' arch '*|*' manjaro '*) INSTALL=(pacman -S --needed base-devel git cmake ninja pkgconf python ffmpeg vulkan-headers vulkan-icd-loader vulkan-tools shaderc spirv-headers) ;;
