@@ -31,7 +31,8 @@ def detect():
             available = min(available, max(0, int(cap) - used))
     except (OSError, ValueError):
         pass
-    jobs = max(1, min(len(allowed), (available - 1024**3) // (2 * 1024**3)))
+    # Parallel builds use all available logical CPUs; BUILD_JOBS still overrides this.
+    jobs = max(1, len(allowed))
     return {'threads': max(1, len(physical)), 'logical_cpus': len(allowed),
             'build_jobs': jobs, 'available_memory_mb': available // 1024**2}
 
